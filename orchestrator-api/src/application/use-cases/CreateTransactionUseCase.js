@@ -1,5 +1,6 @@
 import { Transaction } from '../../domain/entities/Transaction.js';
 import { Receivable } from '../../domain/entities/Receivable.js';
+import { TestAndSet } from '../../domain/entities/TestAndSet.js';
 
 /**
  * Use Case: Create Transaction
@@ -65,13 +66,28 @@ export class CreateTransactionUseCase {
       console.log('\n=== Starting transaction creation ===');
       
       // 1. Lock the numerator
-      console.log('1. Locking numerator...');
-      await this.numeratorService.lock(10000);
-      isLocked = true;
+      //console.log('1. Locking numerator...');
+      //await this.numeratorService.lock(10000);
+      //isLocked = true;
 
       // 2. Get the numerator value
       console.log('2. Getting numerator value...');
       numeratorID = await this.numeratorService.getValue();
+
+      const testAndSet = new TestAndSet({
+        valueOld: numeratorID,
+        valueNew: numeratorID+1
+      });
+
+      let newNumeratorID = await this.executeTestAndSet(testAndSet);
+
+      console.log(`New ID generated: ${newNumeratorID}`);
+
+      if(newNumeratorID != testAndSet.valueNew) {
+        numeratorID = newNumeratorID-1;
+      }
+
+      console.log(`ID usage: ${numeratorID}`);
 
       // 3. Generate transaction ID
       const transactionId = this.generateTransactionId(transactionData.merchantId, numeratorID);
@@ -87,9 +103,9 @@ export class CreateTransactionUseCase {
       
       if (!validation.isValid) {
         // If there's a validation error, unlock before returning
-        if (isLocked) {
-          await this.numeratorService.unlock();
-        }
+        //if (isLocked) {
+        //  await this.numeratorService.unlock();
+        //}
         return {
           success: false,
           errors: validation.errors,
@@ -142,14 +158,14 @@ export class CreateTransactionUseCase {
       await this.transactionService.saveReceivable(receivable);
 
       // 9. Increment and update the numerator
-      console.log('7. Updating numerator...');
-      const newNumeratorValue = numeratorID + 1;
-      await this.numeratorService.updateValue(newNumeratorValue);
+      //console.log('7. Updating numerator...');
+      //const newNumeratorValue = numeratorID + 1;
+      //await this.numeratorService.updateValue(newNumeratorValue);
 
       // 10. Unlock the numerator
-      console.log('8. Unlocking numerator...');
-      await this.numeratorService.unlock();
-      isLocked = false;
+      //console.log('8. Unlocking numerator...');
+      //await this.numeratorService.unlock();
+      //isLocked = false;
 
       // Return result
       return {
@@ -175,14 +191,14 @@ export class CreateTransactionUseCase {
       console.error('Error creating transaction:', error);
       
       // Try to unlock the numerator if there was an error
-      if (isLocked) {
-        try {
-          console.log('Attempting to unlock numerator after error...');
-          await this.numeratorService.unlock();
-        } catch (unlockError) {
-          console.error('Error unlocking numerator:', unlockError);
-        }
-      }
+      //if (isLocked) {
+      //  try {
+      //    console.log('Attempting to unlock numerator after error...');
+      //    await this.numeratorService.unlock();
+      //  } catch (unlockError) {
+      //    console.error('Error unlocking numerator:', unlockError);
+      //  }
+      //}
 
       return {
         success: false,
@@ -191,4 +207,32 @@ export class CreateTransactionUseCase {
       };
     }
   }
+
+  async executeTestAndSet(testAndSet){
+    let isSet = false;
+    let retries = 0;
+    const MAX_RETRIES = 10;
+    
+    while(!isSet && retries < MAX_RETRIES) {
+      try {
+        const result = await this.numeratorService.testAndSet(testAndSet);
+        isSet = true;
+        return result;
+      } catch(error) {
+        retries++;
+        
+        if(error.code === 400 && error.data && error.data.currentNumerator !== undefined) {
+          testAndSet.valueOld = error.data.currentNumerator;
+          testAndSet.valueNew = error.data.currentNumerator + 1;
+        } else {
+          throw error;
+        }
+      }
+    }
+    
+    if (retries >= MAX_RETRIES) {
+      throw new Error('Max retries exceeded for test-and-set operation');
+    }
+  }
+
 }

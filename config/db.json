@@ -79,6 +79,26 @@
       "cardHolderName": "Nato Test 5",
       "cardExpirationDate": "12/26",
       "cardCvv": "890"
+    },
+    {
+      "id": "trx-09876-NaN-20251006231517916",
+      "value": "3222",
+      "description": "Zapatillas adidas",
+      "method": "credit_card",
+      "cardNumber": "7654",
+      "cardHolderName": "Nato Test 6",
+      "cardExpirationDate": "10/34",
+      "cardCvv": "900"
+    },
+    {
+      "id": "trx-06660-3-20251006233609857",
+      "value": "36789",
+      "description": "Zapatillas torpe",
+      "method": "credit_card",
+      "cardNumber": "4320",
+      "cardHolderName": "Nato Test 7",
+      "cardExpirationDate": "07/32",
+      "cardCvv": "123"
     }
   ],
   "receivables": [
@@ -153,6 +173,15 @@
       "discount": "4",
       "total": "1440.00",
       "transaction_id": "trx-98765-3-20251006195335747"
+    },
+    {
+      "id": "recv-06660-3-20251006233610236",
+      "status": "waiting_funds",
+      "create_date": "05/11/2025",
+      "subtotal": "36789",
+      "discount": "4",
+      "total": "35317.44",
+      "transaction_id": "trx-06660-3-20251006233609857"
     }
   ]
 }

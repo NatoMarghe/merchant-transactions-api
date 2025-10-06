@@ -30,4 +30,11 @@ export class NumeratorService {
   async unlock() {
     throw new Error('Method unlock() must be implemented');
   }
+
+  /**
+   * test-and-set operation on the numerator
+   */
+  async testAndSet(testAndSet) {
+    throw new Error('Method testAndSet() must be implemented');
+  }
 }

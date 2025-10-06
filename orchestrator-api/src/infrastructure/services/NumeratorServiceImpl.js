@@ -108,4 +108,32 @@ export class NumeratorServiceImpl extends NumeratorService {
       throw error;
     }
   }
+
+  async testAndSet(testAndSet) {
+    try {
+      const response = await fetch(`${this.baseUrl}/numerator/test-and-set`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ 
+          oldValue: testAndSet.valueOld, 
+          newValue: testAndSet.valueNew 
+        })
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        const error = new Error(`Error test-and-set numerator: ${response.statusText}`);
+        error.code = response.status;
+        error.data = errorData;
+        throw error;
+      }
+      const data = await response.json();
+      return data.numerator;
+    } catch (error) {
+      console.error('Error in testAndSet():', error);
+      throw error;
+    }
+  }
 }
