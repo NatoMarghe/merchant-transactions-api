@@ -29,6 +29,56 @@
       "cardHolderName": "Bette Davis",
       "cardExpirationDate": "06/26",
       "cardCvv": "328"
+    },
+    {
+      "id": "trx-5678-3-20251006191243865",
+      "value": "400",
+      "description": "REMERA LISA",
+      "method": "credit_card",
+      "cardNumber": "8634",
+      "cardHolderName": "Nato Test",
+      "cardExpirationDate": "01/30",
+      "cardCvv": "209"
+    },
+    {
+      "id": "trx-0303456-3-20251006192749039",
+      "value": "1400",
+      "description": "CAMPERA CUERO",
+      "method": "debit_card",
+      "cardNumber": "8174",
+      "cardHolderName": "Nato Test 2",
+      "cardExpirationDate": "03/28",
+      "cardCvv": "525"
+    },
+    {
+      "id": "trx-54321-4-20251006192856193",
+      "value": "4500",
+      "description": "Zapatillas lona",
+      "method": "credit_card",
+      "cardNumber": "0965",
+      "cardHolderName": "Nato Test 3",
+      "cardExpirationDate": "11/29",
+      "cardCvv": "098"
+    },
+    {
+      "id": "trx-98765-3-20251006195218090",
+      "value": "1500",
+      "description": "Zapatillas nike",
+      "method": "credit_card",
+      "cardNumber": "6509",
+      "cardHolderName": "Nato Test 4",
+      "cardExpirationDate": "12/25",
+      "cardCvv": "890"
+    },
+    {
+      "id": "trx-98765-3-20251006195335747",
+      "value": "1500",
+      "description": "Zapatillas nike",
+      "method": "credit_card",
+      "cardNumber": "6509",
+      "cardHolderName": "Nato Test 5",
+      "cardExpirationDate": "12/26",
+      "cardCvv": "890"
     }
   ],
   "receivables": [
@@ -58,6 +108,51 @@
       "discount": "4",
       "total": "96",
       "transaction_id": "1"
+    },
+    {
+      "id": "recv-5678-undefined-20251006191244361",
+      "status": "waiting_funds",
+      "create_date": "05/11/2025",
+      "subtotal": "400",
+      "discount": "4",
+      "total": "384.00",
+      "transaction_id": "trx-5678-3-20251006191243865"
+    },
+    {
+      "id": "recv-0303456-3-20251006192749351",
+      "status": "paid",
+      "create_date": "06/10/2025",
+      "subtotal": "1400",
+      "discount": "2",
+      "total": "1372.00",
+      "transaction_id": "trx-0303456-3-20251006192749039"
+    },
+    {
+      "id": "recv-54321-4-20251006192856454",
+      "status": "waiting_funds",
+      "create_date": "05/11/2025",
+      "subtotal": "4500",
+      "discount": "4",
+      "total": "4320.00",
+      "transaction_id": "trx-54321-4-20251006192856193"
+    },
+    {
+      "id": "recv-98765-3-20251006195218201",
+      "status": "waiting_funds",
+      "create_date": "05/11/2025",
+      "subtotal": "1500",
+      "discount": "4",
+      "total": "1440.00",
+      "transaction_id": "trx-98765-3-20251006195218090"
+    },
+    {
+      "id": "recv-98765-3-20251006195336282",
+      "status": "waiting_funds",
+      "create_date": "05/11/2025",
+      "subtotal": "1500",
+      "discount": "4",
+      "total": "1440.00",
+      "transaction_id": "trx-98765-3-20251006195335747"
     }
   ]
 }
