@@ -1,6 +1,7 @@
 {
   "name": "numerator-api",
   "version": "1.0.0",
+  "description": "Distributed numerator service for unique ID generation with atomic test-and-set operations and lock support",
   "main": "api.js",
   "dependencies": {
     "express": "^4.21.1",
