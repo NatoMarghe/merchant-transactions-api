@@ -57,55 +57,21 @@ export class CreateTransactionUseCase {
 
   /**
    * Executes the use case to create a transaction
+   * Uses test-and-set for atomic numerator increment with concurrency handling
    */
   async execute(transactionData) {
-    let numeratorID = null;
-    let isLocked = false;
-
     try {
       console.log('\n=== Starting transaction creation ===');
       
-      // 1. Lock the numerator
-      //console.log('1. Locking numerator...');
-      //await this.numeratorService.lock(10000);
-      //isLocked = true;
-
-      // 2. Get the numerator value
-      console.log('2. Getting numerator value...');
-      numeratorID = await this.numeratorService.getValue();
-
-      const testAndSet = new TestAndSet({
-        valueOld: numeratorID,
-        valueNew: numeratorID+1
-      });
-
-      let newNumeratorID = await this.executeTestAndSet(testAndSet);
-
-      console.log(`New ID generated: ${newNumeratorID}`);
-
-      if(newNumeratorID != testAndSet.valueNew) {
-        numeratorID = newNumeratorID-1;
-      }
-
-      console.log(`ID usage: ${numeratorID}`);
-
-      // 3. Generate transaction ID
-      const transactionId = this.generateTransactionId(transactionData.merchantId, numeratorID);
-      console.log(`3. Transaction ID generated: ${transactionId}`);
-
-      // 4. Create and validate the Transaction entity
-      const transaction = new Transaction({
-        id: transactionId,
+      // 1. Validate transaction data first (fail fast)
+      const tempTransaction = new Transaction({
+        id: 'temp',
         ...transactionData
       });
 
-      const validation = transaction.validate();
+      const validation = tempTransaction.validate();
       
       if (!validation.isValid) {
-        // If there's a validation error, unlock before returning
-        //if (isLocked) {
-        //  await this.numeratorService.unlock();
-        //}
         return {
           success: false,
           errors: validation.errors,
@@ -113,7 +79,34 @@ export class CreateTransactionUseCase {
         };
       }
 
-      // 5. Prepare transaction data to save
+      // 2. Get the current numerator value
+      console.log('1. Getting current numerator value...');
+      const currentNumeratorID = await this.numeratorService.getValue();
+
+      // 3. Atomically increment the numerator using test-and-set
+      console.log('2. Atomically incrementing numerator...');
+      const testAndSet = new TestAndSet({
+        valueOld: currentNumeratorID,
+        valueNew: currentNumeratorID + 1
+      });
+
+      const newNumeratorID = await this.executeTestAndSet(testAndSet);
+
+      // The numerator ID to use for this transaction is the one we just reserved
+      const numeratorID = newNumeratorID - 1;
+      console.log(`✓ Reserved numerator ID: ${numeratorID}`);
+
+      // 4. Generate transaction ID
+      const transactionId = this.generateTransactionId(transactionData.merchantId, numeratorID);
+      console.log(`3. Transaction ID generated: ${transactionId}`);
+
+      // 5. Create the Transaction entity with the generated ID
+      const transaction = new Transaction({
+        id: transactionId,
+        ...transactionData
+      });
+
+      // 6. Prepare transaction data to persist (only last 4 digits of card)
       const transactionToSave = {
         id: transaction.id,
         value: transaction.value,
@@ -125,11 +118,11 @@ export class CreateTransactionUseCase {
         cardCvv: transaction.cardCvv
       };
 
-      // 6. Save the transaction
-      console.log('4. Saving transaction...');
+      // 7. Save the transaction to external API
+      console.log('4. Saving transaction to external API...');
       await this.transactionService.saveTransaction(transactionToSave);
 
-      // 7. Generate receivable
+      // 8. Generate the receivable
       console.log('5. Generating receivable...');
       const receivableId = this.generateReceivableId(transactionData.merchantId, numeratorID);
       const status = Receivable.getStatusByMethod(transaction.method);
@@ -153,21 +146,13 @@ export class CreateTransactionUseCase {
         transaction_id: transactionId
       });
 
-      // 8. Save the receivable
-      console.log('6. Saving receivable...');
+      // 9. Save the receivable
+      console.log('6. Saving receivable to external API...');
       await this.transactionService.saveReceivable(receivable);
 
-      // 9. Increment and update the numerator
-      //console.log('7. Updating numerator...');
-      //const newNumeratorValue = numeratorID + 1;
-      //await this.numeratorService.updateValue(newNumeratorValue);
+      console.log('=== Transaction created successfully ===\n');
 
-      // 10. Unlock the numerator
-      //console.log('8. Unlocking numerator...');
-      //await this.numeratorService.unlock();
-      //isLocked = false;
-
-      // Return result
+      // 10. Return the transaction with masked sensitive data
       return {
         success: true,
         data: {
@@ -190,49 +175,73 @@ export class CreateTransactionUseCase {
     } catch (error) {
       console.error('Error creating transaction:', error);
       
-      // Try to unlock the numerator if there was an error
-      //if (isLocked) {
-      //  try {
-      //    console.log('Attempting to unlock numerator after error...');
-      //    await this.numeratorService.unlock();
-      //  } catch (unlockError) {
-      //    console.error('Error unlocking numerator:', unlockError);
-      //  }
-      //}
+      // Provide more specific error messages
+      let errorMessage = 'Error creating transaction';
+      
+      if (error.code === 'MAX_RETRIES_EXCEEDED') {
+        errorMessage = 'Unable to create transaction due to high concurrency. Please try again.';
+      } else if (error.message && error.message.includes('ECONNREFUSED')) {
+        errorMessage = 'Unable to connect to external services. Please try again later.';
+      }
 
       return {
         success: false,
-        message: 'Error creating transaction',
+        message: errorMessage,
         error: error.message
       };
     }
   }
 
-  async executeTestAndSet(testAndSet){
-    let isSet = false;
+  /**
+   * Executes test-and-set operation with retry logic for concurrency handling
+   * Retries on "Numerator does not match the expected old value" error
+   * @param {TestAndSet} testAndSet - Object with valueOld and valueNew
+   * @returns {Promise<number>} The new numerator value after successful update
+   */
+  async executeTestAndSet(testAndSet) {
+    const MAX_RETRIES = 20;
     let retries = 0;
-    const MAX_RETRIES = 10;
     
-    while(!isSet && retries < MAX_RETRIES) {
+    while (retries < MAX_RETRIES) {
       try {
         const result = await this.numeratorService.testAndSet(testAndSet);
-        isSet = true;
+        
+        if (retries > 0) {
+          console.log(`✓ Test-and-set succeeded after ${retries} retries`);
+        }
+        
         return result;
       } catch(error) {
         retries++;
         
-        if(error.code === 400 && error.data && error.data.currentNumerator !== undefined) {
-          testAndSet.valueOld = error.data.currentNumerator;
-          testAndSet.valueNew = error.data.currentNumerator + 1;
+        // Check if the specific error
+        const isConcurrencyError = error.code === 400 && 
+                                   error.data && 
+                                   error.data.error === "Numerator does not match the expected old value." &&
+                                   error.data.currentNumerator !== undefined;
+        
+        if (isConcurrencyError) {
+          // Update values with the currentNumerator
+          const currentNumerator = error.data.currentNumerator;
+          
+          testAndSet.valueOld = currentNumerator;
+          testAndSet.valueNew = currentNumerator + 1;
+          
+          if (retries > 5) {
+            const backoffMs = Math.min(100 * Math.pow(2, retries - 5), 1000);
+            await new Promise(resolve => setTimeout(resolve, backoffMs));
+          }
         } else {
+          // Different error
+          console.error('Error in test-and-set:', error);
           throw error;
         }
       }
     }
     
-    if (retries >= MAX_RETRIES) {
-      throw new Error('Max retries exceeded for test-and-set operation');
-    }
+    const error = new Error(`Max retries (${MAX_RETRIES}) exceeded for test-and-set operation. Last attempted values: old=${testAndSet.valueOld}, new=${testAndSet.valueNew}`);
+    error.code = 'MAX_RETRIES_EXCEEDED';
+    throw error;
   }
 
 }

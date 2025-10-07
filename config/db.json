@@ -99,6 +99,26 @@
       "cardHolderName": "Nato Test 7",
       "cardExpirationDate": "07/32",
       "cardCvv": "123"
+    },
+    {
+      "id": "trx-349847-3-20251006235325618",
+      "value": "140000",
+      "description": "Zapatillas adibas",
+      "method": "credit_card",
+      "cardNumber": "9637",
+      "cardHolderName": "Nato Test 8",
+      "cardExpirationDate": "07/30",
+      "cardCvv": "321"
+    },
+    {
+      "id": "trx-987463-3-20251007175322918",
+      "value": "156000",
+      "description": "Campera de cuero",
+      "method": "credit_card",
+      "cardNumber": "8732",
+      "cardHolderName": "Nato Test 9",
+      "cardExpirationDate": "11/34",
+      "cardCvv": "543"
     }
   ],
   "receivables": [
@@ -182,6 +202,24 @@
       "discount": "4",
       "total": "35317.44",
       "transaction_id": "trx-06660-3-20251006233609857"
+    },
+    {
+      "id": "recv-349847-3-20251006235326039",
+      "status": "waiting_funds",
+      "create_date": "05/11/2025",
+      "subtotal": "140000",
+      "discount": "4",
+      "total": "134400.00",
+      "transaction_id": "trx-349847-3-20251006235325618"
+    },
+    {
+      "id": "recv-987463-3-20251007175323453",
+      "status": "waiting_funds",
+      "create_date": "06/11/2025",
+      "subtotal": "156000",
+      "discount": "4",
+      "total": "149760.00",
+      "transaction_id": "trx-987463-3-20251007175322918"
     }
   ]
 }
