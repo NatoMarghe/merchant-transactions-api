@@ -1,108 +1,501 @@
-# Orchestration API
+# Merchant Transactions API
 
-## Language Options
+Orchestration API for merchant transactions implemented with **Hexagonal Architecture** (Ports and Adapters) in Node.js v20 with Express.
 
-This document is also available in:
+## 📋 Table of Contents
 
-- **Português (Brasil)**: [README-pt-br.md](README-pt-br.md)
-- **Español (Argentina)**: [README-es-ar.md](README-es-ar.md)
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [Features](#features)
+- [Setup](#setup)
+- [API Documentation](#api-documentation)
+- [Concurrency Handling](#concurrency-handling)
+- [Security](#security)
+- [Technologies](#technologies)
 
-## Objective
+## 🎯 Overview
 
-The goal of this assignment is to build an API to orchestrate the creation of transactions and receivables (such as a payment service).
-It's important to assure data consistency.
-Implement the assignment using any programming language or framework of your choice (ideally the one you feel more confident with).
-Feel free to use the tools and technologies you are most comfortable with.
+This API orchestrates the creation of payment transactions and receivables for merchants, ensuring data consistency and unique ID generation using a distributed numerator service.
 
-### Provided Resources
+### Key Features
 
-- We have provided an API using [json-server](https://github.com/typicode/json-server) that already includes endpoints
-  to manage transactions and receivables (do not re-implement them). You must use the provided json-server as a database for development purposes.
-  **If you're unfamiliar with json-server, please take some time to explore its functionalities before proceeding with the assignment**.
-- An API for the Numerator service to generate unique IDs. **NOTE: This is one of the most relevant parts of the challenge.
-  You must use the Numerator API (do not use any other id generation service, such as UUID). There are different ways to implement this - each with its own trade-offs -
-  implement the one you think that works better for this scenario**
+- ✅ **Hexagonal Architecture** for clean separation of concerns
+- ✅ **Atomic numerator increment** using test-and-set operations
+- ✅ **High concurrency support** with exponential backoff (20 retries)
+- ✅ **Automatic fee calculation** based on payment method
+- ✅ **Sensitive data masking** (credit card numbers, CVV)
+- ✅ **Comprehensive validation** with detailed error messages
+- ✅ **Docker support** for easy deployment
 
-### Task: Create Orchestration API
+## 🏗️ Architecture
 
-The goal of this assignment is to build an API that processes and stores transactions initiated by a merchant, ensuring correct
-fee deduction and the creation of corresponding receivables.
-
-A created transaction must include:
-
-- A unique ID created using Numerator API - remember we expect a smart usage choice here.
-- The total transaction amount, formatted as a decimal string.
-- A description of the transaction, for example, "T-Shirt Black M".
-- Payment method: **debit_card** or **credit_card**.
-- The card number (only the last 4 digits should be stored and returned, as it is sensitive information).
-- The name of the cardholder.
-- Card expiration date in MM/YY format.
-- Card CVV.
-
-When creating a transaction, **a merchant receivable must also be created**, a receivable represents the portion
-of the transaction amount that goes to the merchant after deducting the applicable fee.
-
-#### Rules for Creating Receivables
-
-| Transaction Type | Receivable Status | Payment Date                     | Fee |
-| ---------------- | ----------------- | -------------------------------- | --- |
-| **Debit Card**   | `paid`            | Same as creation date (D + 0)    | 2%  |
-| **Credit Card**  | `waiting_funds`   | Creation date + 30 days (D + 30) | 4%  |
-
-**Example**: If a receivable is created with a value of ARS 100.00 from a transaction with a **credit_card**, the
-merchant will receive ARS 96.00 (fee is calculated based on transaction's total amount).
-
-### Unique ID Generation with Numerator API
-
-It is essential that **_transactions and receivables_** have unique IDs generated. The **numerator** service
-simulates an external system that helps you implement your own ID generation logic.
-
-**Note**: The numerator API returns a number for the generated IDs but json-server expects strings for IDs, you'll need
-to convert the number into a string format.
-
-## Setup
-
-### Start provided services
+### Hexagonal Architecture (Ports and Adapters)
 
 ```
-docker compose up
+orchestrator-api/
+├── src/
+│   ├── domain/                    # 🔷 Domain Layer (business core)
+│   │   ├── entities/
+│   │   │   ├── Transaction.js     # Transaction entity with validations
+│   │   │   ├── Receivable.js      # Receivable entity
+│   │   │   └── TestAndSet.js      # Test-and-set entity
+│   │   └── ports/                 # Interfaces/Ports
+│   │       ├── NumeratorService.js
+│   │       └── TransactionService.js
+│   │
+│   ├── application/               # ⚙️ Application Layer (use cases)
+│   │   └── use-cases/
+│   │       └── CreateTransactionUseCase.js
+│   │
+│   ├── infrastructure/            # 🔌 Infrastructure Layer (adapters)
+│   │   ├── http/
+│   │   │   ├── controllers/
+│   │   │   ├── routes/
+│   │   │   ├── middlewares/
+│   │   │   └── app.js
+│   │   └── services/
+│   │       ├── NumeratorServiceImpl.js
+│   │       └── TransactionServiceImpl.js
+│   │
+│   └── index.js                   # Entry point & DI
 ```
 
-This will expose:
+### Architecture Layers
 
-1. In http://0.0.0.0:8080/ the API for managing transactions and receivables
-2. In http://0.0.0.0:3000/ the API for ids generation.
+1. **Domain**: Pure business logic and validation rules
+2. **Application**: Use case orchestration
+3. **Infrastructure**: External adapters (HTTP, APIs, databases)
 
-## API Services Overview
+## ✨ Features
 
-### Transactions
+### Transaction Creation Flow
 
-| Endpoint           | Method   | Description                                                          | Request Body                                                                                                                                                                                            |
-| ------------------ | -------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `transactions`     | `GET`    | List all transactions.                                               | -                                                                                                                                                                                                       |
-| `transactions/:id` | `GET`    | Get details of a specific transaction by ID.                         | -                                                                                                                                                                                                       |
-| `transactions`     | `POST`   | Create a new transaction. Use numerator-api to generate a unique ID. | `{ "id": <string>, "value": "250.00", "description": "T-Shirt", "method": "credit_card", "cardNumber": "2222", "cardHolderName": "Simplenube Store", "cardExpirationDate": "04/28", "cardCvv": "222" }` |
-| `transactions/:id` | `DELETE` | Delete a transaction by ID.                                          | -                                                                                                                                                                                                       |
+```
+1. POST /api/transactions
+   ↓
+2. Validate transaction data (fail-fast)
+   ↓
+3. Get current numerator value
+   ↓
+4. Atomically increment numerator (test-and-set with retries)
+   ↓
+5. Generate unique IDs: trx-{merchantId}-{numeratorID}-{timestamp}
+   ↓
+6. Save transaction (last 4 card digits only)
+   ↓
+7. Calculate and save receivable with fees
+   ↓
+8. Return masked response
+```
 
-### Receivables
+### Fee Calculation Rules
 
-| Endpoint          | Method   | Description                                                         | Request Body                                                                                                                                                                     |
-| ----------------- | -------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `receivables`     | `GET`    | List all receivables.                                               | -                                                                                                                                                                                |
-| `receivables/:id` | `GET`    | Get details of a specific receivable by ID.                         | -                                                                                                                                                                                |
-| `receivables`     | `POST`   | Create a new receivable. Use numerator-api to generate a unique ID. | `{ "id": <string>, "transaction_id": <string>, "status": "waiting_funds", "create_date": "2022-05-20T19:20:14.576-03:00", "subtotal": "250", "discount": "10", "total": "240" }` |
-| `receivables/:id` | `DELETE` | Delete a receivable by ID.                                          | -                                                                                                                                                                                |
+| Payment Method | Receivable Status | Payment Date        | Fee |
+|---------------|-------------------|---------------------|-----|
+| **debit_card** | `paid` | Creation date (D+0) | 2-3% |
+| **credit_card** | `waiting_funds` | D+30 days | 4-5% |
 
-### Numerator
+**Example**: Transaction of $100.00 with credit_card (4% fee) → Merchant receives $96.00
 
-Numerator is a service that provides the current ID and stores the following one, which are required for creating transactions and receivables.
-Although the service offers several endpoints, you’re not required to use all of them. The implementation can be done in various ways depending on your approach
-to generating unique IDs.
+### ID Generation
 
-| Endpoint                 | Method   | Description                                                                                                                                                                                                                                                                                                                                                                                     | Request Body                                     |
-| ------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `numerator`              | `GET`    | Retrieves the current numerator value, regardless of the lock status. Always returns the current value, even if the repository is locked.                                                                                                                                                                                                                                                       | -                                                |
-| `numerator`              | `PUT`    | Sets the numerator value to the specified `value` immediately, without checking if the repository is locked.                                                                                                                                                                                                                                                                                    | `{ "value": <number> }`                          |
-| `numerator/test-and-set` | `PUT`    | Atomically sets the numerator to `newValue` if the current value matches `oldValue`. Returns `newValue` on success, or HTTP 400 error with a body `{ "error": "Numerator does not match the expected old value.", "currentNumerator": <number> }` if it fails. This operation is atomic, ensuring that the comparison and setting of the new value cannot be interrupted by other operations.   | `{ "oldValue": <number>, "newValue": <number> }` |
-| `numerator/lock`         | `POST`   | Sets the lock flag (`lock = true`) on the numerator repository. There is a timeout parameter which is the amount of time the system will keep trying to acquire the lock (default timeout is 10,000 milliseconds or 10 seconds). Returns 400 if the lock is not acquired before reaching the timeout. Only one request can hold the lock at a time, and the lock is NOT automatically released. | `{ "timeout": <number, in milliseconds> }`       |
-| `numerator/lock`         | `DELETE` | Releases the lock by setting the lock flag to `false`. If it's already `false`, it remains unchanged.                                                                                                                                                                                                                                                                                           | -                                                |
+**Transaction ID Format**: `trx-{merchantId}-{numeratorID}-{timestamp}`
+- Example: `trx-1234-105-20251007143025123`
+
+**Receivable ID Format**: `recv-{merchantId}-{numeratorID}-{timestamp}`
+- Example: `recv-1234-105-20251007143025123`
+
+**Timestamp Format**: `YYYYMMDDHHMMSSmmm` (Year-Month-Day-Hour-Minute-Second-Milliseconds)
+
+## 🚀 Setup
+
+### Prerequisites
+
+- Docker and Docker Compose
+- Node.js v20+ (if running locally)
+
+### Quick Start
+
+1. **Clone the repository**
+```bash
+git clone <repository-url>
+cd merchant-transactions-api-rmmpbx
+```
+
+2. **Start all services with Docker Compose**
+```bash
+docker-compose up -d
+```
+
+This will start:
+- **orchestrator-api** on port `3030`
+- **numerator-api** on port `3000`
+- **json-server** (transactions DB) on port `8080`
+
+3. **Verify services are running**
+```bash
+curl http://localhost:3030/health
+curl http://localhost:3000/numerator
+curl http://localhost:8080/db
+```
+
+### Environment Variables
+
+Configure in `docker-compose.yml` or `.env`:
+
+```bash
+# Server
+PORT=3030
+NODE_ENV=development
+
+# External APIs (using Docker service names)
+NUMERATOR_API_URL=http://numerator-api:3000
+TRANSACTION_API_URL=http://json-server:8080
+
+# Fee Discounts (%)
+DISCOUNT_DEBIT_CARD=2
+DISCOUNT_CREDIT_CARD=4
+```
+
+## 📡 API Documentation
+
+### Health Check
+
+```bash
+GET /health
+```
+
+**Response:**
+```json
+{
+  "status": "ok",
+  "timestamp": "2025-10-07T...",
+  "service": "merchant-transactions-orchestrator"
+}
+```
+
+### Create Transaction
+
+```bash
+POST /api/transactions
+Content-Type: application/json
+```
+
+**Request Body:**
+```json
+{
+  "merchantId": "5678",
+  "value": "400",
+  "description": "REMERA LISA",
+  "method": "credit_card",
+  "cardNumber": "8634",
+  "cardHolderName": "Nato Test",
+  "cardExpirationDate": "01/30",
+  "cardCvv": "209"
+}
+```
+
+**Success Response (201):**
+```json
+{
+  "success": true,
+  "message": "Transaction created successfully",
+  "data": {
+    "transaction": {
+      "id": "trx-5678-105-20251007143025123",
+      "merchantId": "5678",
+      "value": "400",
+      "description": "REMERA LISA",
+      "method": "credit_card",
+      "cardNumber": "****8634",
+      "cardHolderName": "Nato Test",
+      "cardExpirationDate": "01/30",
+      "cardCvv": "***",
+      "createdAt": "2025-10-07T..."
+    },
+    "receivable": {
+      "id": "recv-5678-105-20251007143025123",
+      "status": "waiting_funds",
+      "create_date": "06/11/2025",
+      "subtotal": "400",
+      "discount": "4",
+      "total": "384.00",
+      "transaction_id": "trx-5678-105-20251007143025123"
+    }
+  }
+}
+```
+
+**Validation Error Response (400):**
+```json
+{
+  "success": false,
+  "message": "Validation error",
+  "errors": [
+    "merchantId is required",
+    "cardNumber is required for card payments"
+  ]
+}
+```
+
+### Validation Rules
+
+- ✅ Required fields: `merchantId`, `value`, `description`, `method`
+- ✅ `value` must be a number greater than 0
+- ✅ `method` must be one of: `credit_card`, `debit_card`, `cash`, `bank_transfer`
+- ✅ For card payments, required: `cardNumber`, `cardHolderName`, `cardExpirationDate`, `cardCvv`
+- ✅ Expiration date format: `MM/YY`
+- ✅ Card must not be expired (valid until last day of expiration month)
+- ✅ CVV must be 3 or 4 digits
+
+## 🔄 Concurrency Handling
+
+### Test-and-Set with Exponential Backoff
+
+The API handles high concurrency using atomic test-and-set operations with intelligent retry logic:
+
+```javascript
+Max Retries: 20
+Retry on: "Numerator does not match the expected old value."
+Backoff: Exponential after 5 retries
+```
+
+#### Retry Schedule
+
+| Retry | Wait Time | Notes |
+|-------|-----------|-------|
+| 1-5 | 0 ms | Fast retries for normal contention |
+| 6 | 200 ms | Exponential backoff starts |
+| 7 | 400 ms | |
+| 8 | 800 ms | |
+| 9-20 | 1000 ms | Capped at 1 second |
+
+#### Concurrency Example
+
+```
+Request A, B, C arrive simultaneously (numerator = 100):
+
+Request A: test-and-set(100→101) → ✓ Success! ID = 100
+Request B: test-and-set(100→101) → ❌ Conflict!
+           Retry: test-and-set(101→102) → ✓ Success! ID = 101
+Request C: test-and-set(100→101) → ❌ Conflict!
+           Retry: test-and-set(101→102) → ❌ Conflict!
+           Retry: test-and-set(102→103) → ✓ Success! ID = 102
+```
+
+**Result**: Each request gets a unique numerator ID without gaps.
+
+### Benefits
+
+1. ✅ **No race conditions**: Atomic operations ensure consistency
+2. ✅ **High throughput**: Handles concurrent requests efficiently
+3. ✅ **No ID gaps**: Failed validations don't waste numerator IDs
+4. ✅ **Resilient**: Automatic retries handle transient conflicts
+5. ✅ **Scalable**: Backoff prevents thundering herd problem
+
+## 🔒 Security
+
+### Sensitive Data Protection
+
+- **Credit Card Numbers**: Only last 4 digits stored and returned (`****8634`)
+- **CVV**: Always masked in responses (`***`)
+- **No full card data**: Never persisted or logged
+
+### Example
+
+**Input:**
+```json
+{
+  "cardNumber": "1234567890128634",
+  "cardCvv": "209"
+}
+```
+
+**Stored:**
+```json
+{
+  "cardNumber": "8634",
+  "cardCvv": "209"
+}
+```
+
+**Returned:**
+```json
+{
+  "cardNumber": "****8634",
+  "cardCvv": "***"
+}
+```
+
+## 🛠️ Technologies
+
+- **Node.js** v20
+- **Express** v4.18
+- **ES Modules** (import/export)
+- **Docker** & Docker Compose
+- **Fetch API** for HTTP communication
+- **dotenv** for configuration
+
+## 🧪 Testing
+
+### Manual Testing
+
+```bash
+# Create a debit card transaction
+curl -X POST http://localhost:3030/api/transactions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "merchantId": "1234",
+    "value": "100",
+    "description": "T-Shirt Black/M",
+    "method": "debit_card",
+    "cardNumber": "3486",
+    "cardHolderName": "John Doe",
+    "cardExpirationDate": "12/28",
+    "cardCvv": "123"
+  }'
+
+# Create a credit card transaction
+curl -X POST http://localhost:3030/api/transactions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "merchantId": "5678",
+    "value": "400",
+    "description": "REMERA LISA",
+    "method": "credit_card",
+    "cardNumber": "8634",
+    "cardHolderName": "Nato Test",
+    "cardExpirationDate": "01/30",
+    "cardCvv": "209"
+  }'
+```
+
+### Load Testing (Concurrency)
+
+Test with 50 concurrent requests:
+
+```bash
+for i in {1..50}; do
+  curl -X POST http://localhost:3030/api/transactions \
+    -H "Content-Type: application/json" \
+    -d '{
+      "merchantId": "test",
+      "value": "100",
+      "description": "Test",
+      "method": "credit_card",
+      "cardNumber": "1234",
+      "cardHolderName": "Test",
+      "cardExpirationDate": "12/30",
+      "cardCvv": "123"
+    }' &
+done
+wait
+```
+
+**Expected**: All 50 transactions should succeed with unique IDs.
+
+## 📊 Monitoring
+
+### Logs
+
+Watch for these patterns in the logs:
+
+```
+=== Starting transaction creation ===
+1. Getting current numerator value...
+2. Atomically incrementing numerator...
+✓ Test-and-set succeeded after 2 retries
+✓ Reserved numerator ID: 102
+3. Transaction ID generated: trx-5678-102-20251007...
+4. Saving transaction to external API...
+✓ Transaction saved: trx-5678-102-20251007...
+5. Generating receivable...
+6. Saving receivable to external API...
+✓ Receivable saved: recv-5678-102-20251007...
+=== Transaction created successfully ===
+```
+
+### View Logs
+
+```bash
+# All services
+docker-compose logs -f
+
+# Only orchestrator
+docker-compose logs -f orchestrator-api
+
+# Last 100 lines
+docker-compose logs --tail=100 orchestrator-api
+```
+
+## 🐛 Troubleshooting
+
+### ECONNREFUSED Error
+
+If you get connection refused errors, ensure Docker services are using service names:
+
+```yaml
+environment:
+  - NUMERATOR_API_URL=http://numerator-api:3000  # ✓ Correct
+  - NUMERATOR_API_URL=http://localhost:3000      # ✗ Wrong
+```
+
+### Restart Services
+
+```bash
+# Restart specific service
+docker-compose restart orchestrator-api
+
+# Restart all
+docker-compose down
+docker-compose up -d
+```
+
+### Check Service Health
+
+```bash
+# Orchestrator API
+curl http://localhost:3030/health
+
+# Numerator API
+curl http://localhost:3000/numerator
+
+# Transaction DB
+curl http://localhost:8080/db
+```
+
+## 📚 Additional Documentation
+
+- [Orchestrator API Detailed Docs](./orchestrator-api/README.md)
+- [Español README](./README-es-ar.md)
+- [Português README](./README-pt-br.md)
+
+## 🎯 Design Decisions
+
+### Why Hexagonal Architecture?
+
+- **Testability**: Each layer can be tested independently
+- **Flexibility**: Easy to swap implementations (HTTP → gRPC, etc.)
+- **Maintainability**: Clear separation of concerns
+- **Scalability**: Business logic independent of infrastructure
+
+### Why Test-and-Set?
+
+- **Atomic operations**: No race conditions
+- **No distributed locks**: Simpler than lock/unlock pattern
+- **Better performance**: No lock contention
+- **Automatic conflict resolution**: Built-in retry logic
+
+### Why Exponential Backoff?
+
+- **Reduces server load**: Prevents thundering herd
+- **Better success rate**: Gives time for conflicts to resolve
+- **Graceful degradation**: Handles high concurrency smoothly
+
+## 📝 License
+
+[Your License Here]
+
+## 👥 Contributing
+
+[Your Contributing Guidelines Here]
